@@ -4,7 +4,7 @@ import { supabase, Notification, InvestmentGoal, MutualFund } from '../../lib/su
 import { ProfileCard } from './ProfileCard';
 import { OnboardingStatus } from './OnboardingStatus';
 import { NotificationPanel } from './NotificationPanel';
-import { TrendingUp, Target, Bell, User, CheckCircle, Clock } from 'lucide-react';
+import { TrendingUp, Target, Bell, User, CheckCircle, Clock, X } from 'lucide-react';
 
 export function Dashboard() {
   const { user, profile, signOut } = useAuth();
@@ -12,6 +12,13 @@ export function Dashboard() {
   const [goals, setGoals] = useState<InvestmentGoal[]>([]);
   const [funds, setFunds] = useState<MutualFund[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [comingSoonMessage, setComingSoonMessage] = useState<string | null>(null);
+
+  const showComingSoon = (feature: string) => {
+    setComingSoonMessage(`${feature} — coming soon!`);
+    setTimeout(() => setComingSoonMessage(null), 3000);
+  };
 
   useEffect(() => {
     if (user) {
@@ -95,6 +102,33 @@ export function Dashboard() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-teal-50">
+      {/* Coming-soon toast */}
+      {comingSoonMessage && (
+        <div className="fixed top-4 right-4 z-50 flex items-center space-x-3 bg-gray-900 text-white px-4 py-3 rounded-lg shadow-lg animate-fade-in">
+          <span className="text-sm">{comingSoonMessage}</span>
+          <button onClick={() => setComingSoonMessage(null)}><X className="h-4 w-4" /></button>
+        </div>
+      )}
+
+      {/* Notification dropdown overlay */}
+      {showNotifications && (
+        <div className="fixed inset-0 z-40" onClick={() => setShowNotifications(false)}>
+          <div
+            className="absolute right-4 top-20 w-80 bg-white rounded-xl shadow-xl border border-gray-200 z-50"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center p-4 border-b border-gray-200">
+              <h3 className="font-semibold text-gray-900">Notifications</h3>
+              <button onClick={() => setShowNotifications(false)}><X className="h-4 w-4 text-gray-500" /></button>
+            </div>
+            <NotificationPanel
+              notifications={notifications}
+              onMarkAsRead={markNotificationAsRead}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -106,7 +140,10 @@ export function Dashboard() {
               <p className="text-gray-600">Manage your investments and track your financial goals</p>
             </div>
             <div className="flex items-center space-x-4">
-              <button className="relative p-2 text-gray-600 hover:text-gray-900 transition-colors">
+              <button
+                onClick={() => setShowNotifications(!showNotifications)}
+                className="relative p-2 text-gray-600 hover:text-gray-900 transition-colors"
+              >
                 <Bell className="h-6 w-6" />
                 {notifications.filter(n => !n.read).length > 0 && (
                   <span className="absolute top-0 right-0 h-4 w-4 bg-red-500 rounded-full text-xs text-white flex items-center justify-center">
@@ -137,7 +174,10 @@ export function Dashboard() {
             <div className="bg-white rounded-xl shadow-lg p-6">
               <div className="flex justify-between items-center mb-6">
                 <h2 className="text-xl font-semibold text-gray-900">Your Investment Goals</h2>
-                <button className="text-sm text-blue-600 hover:text-blue-800 font-medium">
+                <button
+                  onClick={() => showComingSoon('View all goals')}
+                  className="text-sm text-blue-600 hover:text-blue-800 font-medium"
+                >
                   View All
                 </button>
               </div>
@@ -175,7 +215,10 @@ export function Dashboard() {
                   <h3 className="mt-2 text-sm font-medium text-gray-900">No investment goals yet</h3>
                   <p className="mt-1 text-sm text-gray-500">Get started by setting up your first investment goal.</p>
                   <div className="mt-6">
-                    <button className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                    <button
+                      onClick={() => showComingSoon('Investment goal setup')}
+                      className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                    >
                       <TrendingUp className="h-4 w-4 mr-2" />
                       Set Goal
                     </button>
@@ -188,7 +231,10 @@ export function Dashboard() {
             <div className="bg-white rounded-xl shadow-lg p-6">
               <div className="flex justify-between items-center mb-6">
                 <h2 className="text-xl font-semibold text-gray-900">Portfolio Overview</h2>
-                <button className="text-sm text-blue-600 hover:text-blue-800 font-medium">
+                <button
+                  onClick={() => showComingSoon('Portfolio details')}
+                  className="text-sm text-blue-600 hover:text-blue-800 font-medium"
+                >
                   View Details
                 </button>
               </div>
@@ -214,7 +260,10 @@ export function Dashboard() {
                   <h3 className="mt-2 text-sm font-medium text-gray-900">No investments yet</h3>
                   <p className="mt-1 text-sm text-gray-500">Start building your portfolio with our recommended funds.</p>
                   <div className="mt-6">
-                    <button className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                    <button
+                      onClick={() => showComingSoon('Fund recommendations')}
+                      className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                    >
                       <Target className="h-4 w-4 mr-2" />
                       View Recommendations
                     </button>
@@ -295,11 +344,7 @@ export function Dashboard() {
               </div>
             </div>
 
-            {/* Notifications Panel */}
-            <NotificationPanel 
-              notifications={notifications}
-              onMarkAsRead={markNotificationAsRead}
-            />
+            {/* Notifications Panel — accessible via the bell icon in the header */}
           </div>
         </div>
       </main>

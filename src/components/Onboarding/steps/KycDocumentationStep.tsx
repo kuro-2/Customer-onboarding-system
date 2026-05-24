@@ -29,31 +29,22 @@ export function KycDocumentationStep({ initialData, onSubmit, onBack, loading, u
     setErrors(prev => ({ ...prev, [documentType]: '' }));
 
     try {
-      // Upload file to Supabase Storage
       const fileExt = file.name.split('.').pop();
-      const fileName = `${userId}/${documentType}_${Date.now()}.${fileExt}`;
-      
+      // storagePath = '<userId>/<documentType>_<timestamp>.<ext>'
+      // The bucket is PRIVATE — we store the path, never a public URL.
+      const storagePath = `${userId}/${documentType}_${Date.now()}.${fileExt}`;
+
       const { error: uploadError } = await supabase.storage
         .from('kyc-documents')
-        .upload(fileName, file, {
-          cacheControl: '3600',
-          upsert: false
-        });
+        .upload(storagePath, file, { cacheControl: '3600', upsert: true });
 
-      if (uploadError) {
-        throw uploadError;
-      }
-
-      // Get public URL for the uploaded file
-      const { data: { publicUrl } } = supabase.storage
-        .from('kyc-documents')
-        .getPublicUrl(fileName);
+      if (uploadError) throw uploadError;
 
       const newDocument: Partial<KycDocument> = {
         user_id: userId,
-        document_type: documentType,
+        document_type: documentType as KycDocument['document_type'],
         file_name: file.name,
-        file_url: publicUrl,
+        storage_path: storagePath,    // ← private path, not a public URL
         file_size: file.size,
         mime_type: file.type,
         verification_status: 'pending',
@@ -61,44 +52,31 @@ export function KycDocumentationStep({ initialData, onSubmit, onBack, loading, u
         updated_at: new Date().toISOString()
       };
 
-      setDocuments(prev => ({
-        ...prev,
-        [documentType]: newDocument
-      }));
+      setDocuments(prev => ({ ...prev, [documentType]: newDocument }));
     } catch (error) {
       console.error('Error uploading file:', error);
-      setErrors(prev => ({ ...prev, [documentType]: (error as Error).message || 'Failed to upload document. Please try again.' }));
+      setErrors(prev => ({
+        ...prev,
+        [documentType]: (error as Error).message || 'Failed to upload document. Please try again.'
+      }));
     } finally {
       setUploading(prev => ({ ...prev, [documentType]: false }));
     }
   };
 
   const removeDocument = async (documentType: string) => {
-    try {
-      const document = documents[documentType];
-      if (document?.file_url) {
-        // Extract file path from URL
-        const url = new URL(document.file_url);
-        const filePath = url.pathname.split('/').slice(2).join('/'); // Remove '/storage/v1/object/public/' part
-        
-        // Delete file from storage
-        const { error } = await supabase.storage
-          .from('kyc-documents')
-          .remove([filePath]);
-          
-        if (error) {
-          console.error('Error deleting file:', error);
-        }
-      }
-    } catch (error) {
-      console.error('Error removing document:', error);
+    const doc = documents[documentType];
+    if (doc?.storage_path) {
+      const { error } = await supabase.storage
+        .from('kyc-documents')
+        .remove([doc.storage_path]);
+      if (error) console.error('Error deleting file from storage:', error);
     }
-    
-    // Remove from local state
+
     setDocuments(prev => {
-      const newDocs = { ...prev };
-      delete newDocs[documentType];
-      return newDocs;
+      const updated = { ...prev };
+      delete updated[documentType];
+      return updated;
     });
   };
 
@@ -120,12 +98,10 @@ export function KycDocumentationStep({ initialData, onSubmit, onBack, loading, u
       
       // Insert all documents to the database
       for (const doc of documentEntries) {
-        if (doc.user_id && doc.document_type) {
+        if (doc.user_id && doc.document_type && doc.storage_path) {
           const { error } = await supabase
             .from('kyc_documents')
-            .upsert(doc, {
-              onConflict: 'user_id,document_type'
-            });
+            .upsert(doc, { onConflict: 'user_id,document_type' });
             
           if (error) {
             console.error('Error saving document to database:', error);

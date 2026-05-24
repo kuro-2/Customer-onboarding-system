@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AuthProvider, useAuth } from './hooks/useAuth';
+import { supabaseConfigError } from './lib/supabase';
 import { AuthForm } from './components/Auth/AuthForm';
 import { OnboardingWizard } from './components/Onboarding/OnboardingWizard';
 import { Dashboard } from './components/Dashboard/Dashboard';
@@ -213,6 +214,42 @@ function AppContent() {
 }
 
 function App() {
+  if (supabaseConfigError) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-teal-50 flex items-center justify-center p-4">
+        <div className="max-w-lg w-full bg-white rounded-xl shadow-lg p-8 space-y-6">
+          <div className="text-center">
+            <div className="mx-auto h-14 w-14 bg-red-100 rounded-full flex items-center justify-center mb-4">
+              <span className="text-2xl">⚙️</span>
+            </div>
+            <h2 className="text-2xl font-bold text-gray-900">Setup Required</h2>
+            <p className="text-gray-600 mt-2">The app needs your Supabase credentials to run.</p>
+          </div>
+          <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+            <p className="text-sm text-red-700 font-medium">Configuration error:</p>
+            <p className="text-sm text-red-600 mt-1">{supabaseConfigError}</p>
+          </div>
+          <div className="bg-gray-50 rounded-lg p-4 space-y-2">
+            <p className="text-sm font-semibold text-gray-700">Quick setup:</p>
+            <ol className="text-sm text-gray-600 space-y-1 list-decimal list-inside">
+              <li>Go to <span className="font-mono bg-gray-100 px-1 rounded">app.supabase.com</span> and create a project</li>
+              <li>Copy <strong>Project URL</strong> and <strong>anon public key</strong> from Project Settings → API</li>
+              <li>Create a <span className="font-mono bg-gray-100 px-1 rounded">.env</span> file in the project root (copy from <span className="font-mono bg-gray-100 px-1 rounded">.env.example</span>)</li>
+              <li>Paste your credentials into the <span className="font-mono bg-gray-100 px-1 rounded">.env</span> file</li>
+              <li>Restart the dev server</li>
+            </ol>
+          </div>
+          <div className="bg-blue-50 rounded-lg p-4">
+            <p className="text-sm font-semibold text-blue-700">Database setup:</p>
+            <p className="text-sm text-blue-600 mt-1">
+              Run the SQL files in <span className="font-mono bg-blue-100 px-1 rounded">supabase/migrations/</span> via the Supabase SQL Editor (in order by filename).
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <AuthProvider>
       <AppContent />

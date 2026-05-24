@@ -9,7 +9,7 @@ interface AuthContextType {
   profile: Profile | null;
   loading: boolean;
   error: string | null;
-  signUp: (email: string, password: string, fullName: string) => Promise<void>;
+  signUp: (email: string, password: string, fullName: string) => Promise<{ requiresEmailConfirmation: boolean }>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (updates: Partial<Profile>) => Promise<void>;
@@ -382,7 +382,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [user, refreshAuthState, checkConnectivity]);
+    // NOTE: `user` is intentionally excluded from deps. Including it would
+    // re-run this effect on every auth state change, creating duplicate
+    // subscriptions and infinite initialization loops.
+  }, [refreshAuthState, checkConnectivity]);
 
   const fetchProfile = async (userId: string) => {
     console.log('AuthProvider: Fetching profile for user', userId);
@@ -467,13 +470,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       
       const email = userData.user?.email || '';
-      
-      // Try to insert the profile
+      const fullName = userData.user?.user_metadata?.full_name || '';
+
+      // Try to insert the profile, pulling full_name from auth metadata
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
         .insert({
           user_id: userId,
           email: email,
+          full_name: fullName || undefined,
         })
         .select()
         .maybeSingle(); // Use maybeSingle to handle potential issues
@@ -511,21 +516,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string) => {
+  const signUp = async (email: string, password: string, fullName: string): Promise<{ requiresEmailConfirmation: boolean }> => {
     try {
       console.log('Signing up user:', { email, fullName });
-      
+
+      // Pass full_name in user metadata so the DB trigger can pick it up
+      // when auto-creating the profile row on first auth
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
+        options: {
+          data: { full_name: fullName }
+        }
       });
 
       console.log('Sign up result:', { data, error });
-      
+
       if (error) {
         console.error('Sign up error details:', error);
-        // Handle network errors specifically
-        if (error.message.includes('Network') || 
+        if (error.message.includes('Network') ||
             error.message.includes('fetch') ||
             error.message.includes('connection') ||
             error.message.includes('ERR_INSUFFICIENT_RESOURCES')) {
@@ -534,31 +543,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw error;
       }
 
-      if (data.user) {
-        // Update profile with full name
-        const { error: profileError } = await supabase
-          .from('profiles')
-          .update({
-            full_name: fullName,
-            updated_at: new Date().toISOString()
-          })
-          .eq('user_id', data.user.id);
+      // data.session is null when Supabase email confirmation is enabled.
+      // In that case the user must confirm their email before signing in.
+      // Do NOT attempt to write to profiles here — the DB trigger handles
+      // auto-creation and full_name is already stored in auth metadata.
+      const requiresEmailConfirmation = !!data.user && !data.session;
 
-        if (profileError) {
-          console.error('Profile update error details:', profileError);
-          // Handle network errors specifically
-          if (profileError.message.includes('Network') || 
-              profileError.message.includes('fetch') ||
-              profileError.message.includes('connection') ||
-              profileError.message.includes('ERR_INSUFFICIENT_RESOURCES')) {
-            throw new Error('Network connectivity issues detected while updating profile. Please check your internet connection and try again.');
-          }
-          throw profileError;
-        }
-
-        // Send welcome notification
+      if (data.user && data.session) {
+        // Email confirmation is disabled — user is immediately authenticated.
+        // Send welcome notification once the session is active.
         await sendWelcomeNotification(data.user.id);
       }
+
+      return { requiresEmailConfirmation };
     } catch (error) {
       console.error('Error signing up:', error);
       throw error;
@@ -655,45 +652,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const sendOtp = async (phone: string, email: string, type: 'phone' | 'email'): Promise<boolean> => {
     if (!user) throw new Error('No user logged in');
-    
+
     try {
-      console.log('Sending OTP:', { phone, email, type });
-      
-      // Generate a 6-digit OTP
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
-      
-      // Set expiration time (10 minutes from now)
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-      
-      // Save OTP to database
-      const { error } = await supabase
-        .from('otp_verifications')
-        .insert({
-          user_id: user.id,
+      const { data, error } = await supabase.functions.invoke('send-otp', {
+        body: {
+          type,
           phone: type === 'phone' ? phone : undefined,
           email: type === 'email' ? email : undefined,
-          otp_code: otp,
-          otp_type: type,
-          expires_at: expiresAt
-        });
+        },
+      });
 
-      console.log('OTP send result:', { error });
-      
-      if (error) {
-        console.error('OTP send error details:', error);
-        // Handle network errors specifically
-        if (error.message.includes('Network') || 
-            error.message.includes('fetch') ||
-            error.message.includes('connection') ||
-            error.message.includes('ERR_INSUFFICIENT_RESOURCES')) {
-          throw new Error('Network connectivity issues detected while sending OTP. Please check your internet connection and try again.');
-        }
-        throw error;
-      }
-      
-      // In a real application, you would send the OTP via SMS/email service
-      console.log(`OTP for ${type}: ${otp}`);
-      
+      if (error) throw error;
+      if (!data?.success) throw new Error(data?.error ?? 'Failed to send OTP');
+
       return true;
     } catch (error) {
       console.error('Error sending OTP:', error);
@@ -703,63 +674,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const verifyOtp = async (otp: string, type: 'phone' | 'email'): Promise<boolean> => {
     if (!user) throw new Error('No user logged in');
-    
+
     try {
-      console.log('Verifying OTP:', { otp, type });
-      
-      // Get the latest OTP for this user and type
-      const { data, error } = await supabase
-        .from('otp_verifications')
-        .select('*')
-        .eq('user_id', user.id)
-        .eq('otp_type', type)
-        .gt('expires_at', new Date().toISOString())
-        .eq('is_verified', false)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single();
+      const { data, error } = await supabase.functions.invoke('verify-otp', {
+        body: { otp, type },
+      });
 
-      console.log('OTP verification result:', { data, error });
-      
-      if (error || !data) {
-        console.error('OTP verification error details:', error);
-        // Handle network errors specifically
-        if (error && (error.message.includes('Network') || 
-            error.message.includes('fetch') ||
-            error.message.includes('connection') ||
-            error.message.includes('ERR_INSUFFICIENT_RESOURCES'))) {
-          throw new Error('Network connectivity issues detected while verifying OTP. Please check your internet connection and try again.');
-        }
-        throw new Error('No valid OTP found');
-      }
-
-      // Check if OTP matches
-      if (data.otp_code === otp) {
-        // Mark OTP as verified
-        const { error: updateError } = await supabase
-          .from('otp_verifications')
-          .update({
-            is_verified: true,
-            verified_at: new Date().toISOString()
-          })
-          .eq('id', data.id);
-
-        if (updateError) {
-          console.error('OTP verification update error details:', updateError);
-          // Handle network errors specifically
-          if (updateError.message.includes('Network') || 
-              updateError.message.includes('fetch') ||
-              updateError.message.includes('connection') ||
-              updateError.message.includes('ERR_INSUFFICIENT_RESOURCES')) {
-            throw new Error('Network connectivity issues detected while verifying OTP. Please check your internet connection and try again.');
-          }
-          throw updateError;
-        }
-        
-        return true;
-      }
-      
-      return false;
+      if (error) throw error;
+      return !!data?.success;
     } catch (error) {
       console.error('Error verifying OTP:', error);
       return false;

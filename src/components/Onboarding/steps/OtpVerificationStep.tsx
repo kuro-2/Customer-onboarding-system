@@ -18,6 +18,7 @@ interface OtpVerificationStepProps {
 export function OtpVerificationStep({ initialData, onSubmit, onBack }: OtpVerificationStepProps) {
   const { sendOtp, verifyOtp, profile } = useAuth();
   const [step, setStep] = useState<'send' | 'verify'>('send');
+  const [otpType, setOtpType] = useState<'phone' | 'email'>('phone');
   const [formData, setFormData] = useState<FormData>({
     phone: profile?.phone || '',
     email: profile?.email || '',
@@ -40,6 +41,7 @@ export function OtpVerificationStep({ initialData, onSubmit, onBack }: OtpVerifi
       );
       
       if (success) {
+        setOtpType(type);
         setStep('verify');
       } else {
         setError('Failed to send OTP. Please try again.');
@@ -57,7 +59,7 @@ export function OtpVerificationStep({ initialData, onSubmit, onBack }: OtpVerifi
     setError('');
     
     try {
-      const success = await verifyOtp(formData.otp, 'phone'); // Default to phone for now
+      const success = await verifyOtp(formData.otp, otpType);
       
       if (success) {
         onSubmit({ ...formData, otpVerified: true });
@@ -170,7 +172,9 @@ export function OtpVerificationStep({ initialData, onSubmit, onBack }: OtpVerifi
           <Shield className="h-8 w-8 text-white" />
         </div>
         <h2 className="text-2xl font-bold text-gray-900 mb-2">Verify OTP</h2>
-        <p className="text-gray-600">Enter the 6-digit code sent to your {formData.phone ? 'phone' : 'email'}</p>
+        <p className="text-gray-600">
+          Enter the 6-digit code sent to your {otpType === 'phone' ? `phone (${formData.phone})` : `email (${formData.email})`}
+        </p>
       </div>
 
       {error && (
